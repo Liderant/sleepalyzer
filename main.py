@@ -47,11 +47,18 @@ TARGET_COLUMN    = "went_to_bed"
 REQUIRED_COLUMNS = [TARGET_COLUMN] + TIME_FEATURES + NUMERIC_FEATURES
 DEFAULT_CSV = "sleep_log.csv"
 
+# Минимум записей для обучения: 5 — ровно столько,
+# чтобы train_test_split(test_size=1) дал 4 train + 1 test
+MIN_RECORDS = 5
+
+EMPTY_TABLE_COLUMNS = [
+    "number", "went_to_bed", "woke_up", "sleep_quality", "duration_h",
+]
+
 CONFIG_PATH = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "sleep_app_config.json")
 FONT_MIN, FONT_MAX, FONT_DEFAULT = 8, 24, 11
 
-# Цвета (согласованы по всему UI)
 COLOR_BG         = "#1a1a1a"
 COLOR_FRAME      = "#242424"
 COLOR_FRAME_ALT  = "#2b2b2b"
@@ -136,10 +143,35 @@ def shift_for_plot(hours):
     return np.where(hours < 12, hours + 24, hours)
 
 
+# ---------- Адаптивные параметры модели ----------
+def build_estimator(n_samples):
+    """
+    Возвращает HistGradientBoostingRegressor, подобранный под объём данных.
+    Для маленьких наборов (< 20) — без early stopping и с min_samples_leaf=1,
+    иначе sklearn падает или переобучается катастрофически.
+    """
+    if n_samples < 20:
+        return HistGradientBoostingRegressor(
+            max_iter=200, learning_rate=0.1,
+            max_leaf_nodes=max(3, n_samples // 2),
+            min_samples_leaf=1,
+            l2_regularization=0.5,
+            early_stopping=False,
+            random_state=42,
+        )
+    return HistGradientBoostingRegressor(
+        max_iter=500, learning_rate=0.05,
+        max_leaf_nodes=31,
+        min_samples_leaf=20,
+        l2_regularization=1.0,
+        early_stopping=True, validation_fraction=0.15,
+        n_iter_no_change=20, random_state=42,
+    )
+
+
 # ---------- Приложение ----------
 class SleepApp:
     def __init__(self, root):
-        # --- Тёмная тема CTk ---
         ctk.set_appearance_mode("dark")
         ctk.set_default_color_theme("dark-blue")
 
@@ -160,13 +192,11 @@ class SleepApp:
         self.sort_col = None
         self.sort_asc = True
 
-        # --- Общие CTkFont (обновляются в _apply_font_size) ---
         self.font_normal = ctk.CTkFont(size=self.font_size)
         self.font_bold   = ctk.CTkFont(size=self.font_size, weight="bold")
         self.font_title  = ctk.CTkFont(size=self.font_size + 2, weight="bold")
         self.font_mono   = ctk.CTkFont(size=self.font_size, family="Courier New")
 
-        # --- UI ---
         self._build_ui()
         self._restore_state(cfg)
         self._apply_font_size(self.font_size)
@@ -174,9 +204,8 @@ class SleepApp:
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         self.root.after(100, self._train_async)
 
-    # ---------- Хелперы для создания блоков ----------
+    # ---------- Хелперы ----------
     def _labeled_frame(self, parent, title):
-        """CTkFrame с заголовком-подписью сверху (замена ttk.LabelFrame)."""
         outer = ctk.CTkFrame(parent, fg_color=COLOR_FRAME)
         ctk.CTkLabel(outer, text=title, font=self.font_bold,
                      anchor="w", text_color=COLOR_TEXT).pack(
@@ -187,7 +216,6 @@ class SleepApp:
 
     # ---------- Интерфейс: верх ----------
     def _build_ui(self):
-        # === Верхняя панель: шрифт ===
         top = ctk.CTkFrame(self.root, fg_color=COLOR_FRAME)
         top.pack(fill="x", padx=10, pady=(10, 0))
 
@@ -205,7 +233,6 @@ class SleepApp:
             command=lambda _v=None: self._on_font_size_change())
         self.font_size_cb.pack(side="left", pady=8)
 
-        # === Статус ===
         status_frame = ctk.CTkFrame(self.root, fg_color="transparent")
         status_frame.pack(fill="x", padx=10, pady=(6, 0))
         self.status_var = tk.StringVar(value="Инициализация...")
@@ -215,7 +242,6 @@ class SleepApp:
             font=self.font_normal)
         self.status_label.pack(fill="x")
 
-        # === Данные ===
         file_frame = ctk.CTkFrame(self.root, fg_color=COLOR_FRAME)
         file_frame.pack(fill="x", padx=10, pady=(6, 8))
 
@@ -231,6 +257,13 @@ class SleepApp:
             top_row, textvariable=self.file_var, state="disabled",
             font=self.font_normal)
         self.file_entry.pack(side="left", fill="x", expand=True)
+
+        self.create_btn = ctk.CTkButton(
+            top_row, text="Создать пустую таблицу…", width=180,
+            font=self.font_normal,
+            fg_color=COLOR_ACCENT, hover_color=COLOR_ACCENT_HOV,
+            command=self._create_empty_csv)
+        self.create_btn.pack(side="left", padx=(6, 0))
 
         self.load_btn = ctk.CTkButton(
             top_row, text="Загрузить CSV…", width=130,
@@ -248,13 +281,12 @@ class SleepApp:
 
         self.file_hint_label = tk.Label(
             file_frame,
-            text=("Обязательные столбцы: " + ", ".join(REQUIRED_COLUMNS) +
-                  "  (время в ЧЧ:ММ, качество — число 0–10)"),
+            text=(f"Обязательные столбцы: {', '.join(REQUIRED_COLUMNS)}  "
+                  f"(время в ЧЧ:ММ, качество 0–10, минимум {MIN_RECORDS} записей)"),
             bg=COLOR_FRAME, fg=COLOR_TEXT_DIM,
             justify="left", anchor="w", font=self.font_normal)
         self.file_hint_label.pack(fill="x", padx=12, pady=(0, 8))
 
-        # === Tabview ===
         self.tabview = ctk.CTkTabview(
             self.root, fg_color=COLOR_FRAME,
             segmented_button_selected_color=COLOR_ACCENT,
@@ -272,41 +304,40 @@ class SleepApp:
         self._build_stats_tab(tab_stats)
         self._build_charts_tab(tab_charts)
 
-    # ---------- Вкладка «Прогноз» ----------
+    # ---------- Прогноз ----------
     def _build_main_tab(self, parent):
         parent.configure(fg_color="transparent")
         parent.columnconfigure(0, weight=1, uniform="col")
         parent.columnconfigure(1, weight=1, uniform="col")
 
-        # --- Левая: добавление ---
         add_frame, add_inner = self._labeled_frame(parent, "Добавить запись о сне")
         add_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
 
-        ttk_col1 = ctk.CTkFrame(add_inner, fg_color="transparent")
-        ttk_col1.pack(fill="x")
-        ttk_col1.columnconfigure(1, weight=1)
+        col1 = ctk.CTkFrame(add_inner, fg_color="transparent")
+        col1.pack(fill="x")
+        col1.columnconfigure(1, weight=1)
 
-        ctk.CTkLabel(ttk_col1, text="Отход (ЧЧ:ММ):", font=self.font_normal,
+        ctk.CTkLabel(col1, text="Отход (ЧЧ:ММ):", font=self.font_normal,
                      anchor="w", text_color=COLOR_TEXT).grid(
             row=0, column=0, sticky="w", pady=3)
         self.new_went_var = tk.StringVar(value="23:00")
-        ctk.CTkEntry(ttk_col1, textvariable=self.new_went_var, width=100,
+        ctk.CTkEntry(col1, textvariable=self.new_went_var, width=100,
                      font=self.font_normal).grid(
             row=0, column=1, sticky="ew", padx=(6, 0))
 
-        ctk.CTkLabel(ttk_col1, text="Подъём (ЧЧ:ММ):", font=self.font_normal,
+        ctk.CTkLabel(col1, text="Подъём (ЧЧ:ММ):", font=self.font_normal,
                      anchor="w", text_color=COLOR_TEXT).grid(
             row=1, column=0, sticky="w", pady=3)
         self.new_woke_var = tk.StringVar(value="07:00")
-        ctk.CTkEntry(ttk_col1, textvariable=self.new_woke_var, width=100,
+        ctk.CTkEntry(col1, textvariable=self.new_woke_var, width=100,
                      font=self.font_normal).grid(
             row=1, column=1, sticky="ew", padx=(6, 0))
 
-        ctk.CTkLabel(ttk_col1, text="Качество (0–10):", font=self.font_normal,
+        ctk.CTkLabel(col1, text="Качество (0–10):", font=self.font_normal,
                      anchor="w", text_color=COLOR_TEXT).grid(
             row=2, column=0, sticky="w", pady=3)
         self.new_quality_var = tk.StringVar(value="")
-        ctk.CTkEntry(ttk_col1, textvariable=self.new_quality_var, width=100,
+        ctk.CTkEntry(col1, textvariable=self.new_quality_var, width=100,
                      font=self.font_normal).grid(
             row=2, column=1, sticky="ew", padx=(6, 0))
 
@@ -324,29 +355,28 @@ class SleepApp:
             command=self._add_record)
         self.add_btn.pack(fill="x", pady=(8, 0))
 
-        # --- Правая: прогноз ---
         predict_frame, predict_inner = self._labeled_frame(parent, "Прогноз")
         predict_frame.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
 
-        ttk_col2 = ctk.CTkFrame(predict_inner, fg_color="transparent")
-        ttk_col2.pack(fill="x")
-        ttk_col2.columnconfigure(1, weight=1)
+        col2 = ctk.CTkFrame(predict_inner, fg_color="transparent")
+        col2.pack(fill="x")
+        col2.columnconfigure(1, weight=1)
 
-        ctk.CTkLabel(ttk_col2, text="Проснуться (ЧЧ:ММ):",
+        ctk.CTkLabel(col2, text="Проснуться (ЧЧ:ММ):",
                      font=self.font_normal, anchor="w",
                      text_color=COLOR_TEXT).grid(
             row=0, column=0, sticky="w", pady=3)
         self.wake_var = tk.StringVar(value="07:00")
-        ctk.CTkEntry(ttk_col2, textvariable=self.wake_var, width=100,
+        ctk.CTkEntry(col2, textvariable=self.wake_var, width=100,
                      font=self.font_normal).grid(
             row=0, column=1, sticky="ew", padx=(6, 0))
 
-        ctk.CTkLabel(ttk_col2, text="Качество (0–10):",
+        ctk.CTkLabel(col2, text="Качество (0–10):",
                      font=self.font_normal, anchor="w",
                      text_color=COLOR_TEXT).grid(
             row=1, column=0, sticky="w", pady=3)
         self.quality_var = tk.StringVar(value="")
-        ctk.CTkEntry(ttk_col2, textvariable=self.quality_var, width=100,
+        ctk.CTkEntry(col2, textvariable=self.quality_var, width=100,
                      font=self.font_normal).grid(
             row=1, column=1, sticky="ew", padx=(6, 0))
 
@@ -357,7 +387,6 @@ class SleepApp:
             command=self._predict)
         self.predict_btn.pack(fill="x", pady=(8, 0))
 
-        # --- Результат ---
         result_frame, result_inner = self._labeled_frame(
             parent, "Результат (24-часовой формат)")
         result_frame.grid(row=1, column=0, columnspan=2, sticky="ew",
@@ -369,13 +398,12 @@ class SleepApp:
             text_color=COLOR_TEXT)
         self.result_label.pack(fill="x")
 
-    # ---------- Вкладка «Журнал» ----------
+    # ---------- Журнал ----------
     def _build_journal_tab(self, parent):
         parent.configure(fg_color="transparent")
         parent.columnconfigure(0, weight=1)
         parent.rowconfigure(1, weight=1)
 
-        # Фильтры
         filter_frame = ctk.CTkFrame(parent, fg_color=COLOR_FRAME_ALT)
         filter_frame.grid(row=0, column=0, sticky="ew", pady=(0, 6))
 
@@ -410,13 +438,11 @@ class SleepApp:
                       fg_color=COLOR_FRAME, hover_color="#3a3a3a",
                       command=self._reset_filters).pack(side="left", padx=(6, 10))
 
-        # Контейнер для дерева
         tree_container = ctk.CTkFrame(parent, fg_color=COLOR_FRAME_ALT)
         tree_container.grid(row=1, column=0, sticky="nsew")
         tree_container.columnconfigure(0, weight=1)
         tree_container.rowconfigure(0, weight=1)
 
-        # Стилизуем ttk.Treeview под тёмную тему
         self._setup_tree_style()
 
         columns = ("number", "went", "woke", "duration", "quality")
@@ -439,7 +465,6 @@ class SleepApp:
                        padx=(6, 0), pady=6)
         vsb.grid(row=0, column=1, sticky="ns", padx=(0, 6), pady=6)
 
-        # Кнопки под таблицей
         btns_frame = ctk.CTkFrame(parent, fg_color="transparent")
         btns_frame.grid(row=2, column=0, sticky="ew", pady=(6, 0))
 
@@ -491,7 +516,7 @@ class SleepApp:
                   background=[("selected", COLOR_ACCENT)],
                   foreground=[("selected", "white")])
 
-    # ---------- Вкладка «Статистика» ----------
+    # ---------- Статистика ----------
     def _build_stats_tab(self, parent):
         parent.configure(fg_color="transparent")
         parent.columnconfigure(0, weight=1)
@@ -502,7 +527,7 @@ class SleepApp:
             fg_color=COLOR_FRAME_ALT, text_color=COLOR_TEXT, border_width=0)
         self.stats_text.grid(row=0, column=0, sticky="nsew")
         self.stats_text.configure(state="disabled")
-        self._set_stats_text("Нет данных — загрузите CSV.")
+        self._set_stats_text("Нет данных — загрузите CSV или создайте пустую таблицу.")
 
     def _set_stats_text(self, text):
         if not hasattr(self, "stats_text"):
@@ -512,7 +537,7 @@ class SleepApp:
         self.stats_text.insert("1.0", text)
         self.stats_text.configure(state="disabled")
 
-    # ---------- Вкладка «Графики» ----------
+    # ---------- Графики ----------
     def _build_charts_tab(self, parent):
         parent.configure(fg_color="transparent")
 
@@ -664,7 +689,7 @@ class SleepApp:
         ax.set_yticks(range(lo, hi + 1))
         ax.set_yticklabels([f"{(t % 24):02d}" for t in range(lo, hi + 1)])
 
-    # ---------- Фильтры и сортировка ----------
+    # ---------- Фильтры/сортировка ----------
     def _apply_filters(self, df):
         if df is None or len(df) == 0:
             return df
@@ -802,7 +827,7 @@ class SleepApp:
     # ---------- Статистика ----------
     def _refresh_stats(self):
         if self.df is None or len(self.df) == 0:
-            self._set_stats_text("Нет данных — загрузите CSV.")
+            self._set_stats_text("Нет данных — добавьте первую запись.")
             return
 
         df = self.df.dropna(subset=REQUIRED_COLUMNS).reset_index(drop=True)
@@ -828,6 +853,10 @@ class SleepApp:
 
         lines = []
         lines.append(f"Всего записей: {len(df)}")
+        if len(df) < MIN_RECORDS:
+            lines.append(f"(минимум для обучения: {MIN_RECORDS})")
+        elif len(df) < 20:
+            lines.append("(мало данных — прогноз может быть неточным)")
         lines.append("")
         lines.append(f"Среднее время отхода: {hours_to_hhmm(circ_mean(went_h))}")
         lines.append(f"Среднее время подъёма: {hours_to_hhmm(circ_mean(woke_h))}")
@@ -848,7 +877,6 @@ class SleepApp:
             lines.append(f"  медиана:   {float(np.median(qual)):.2f}")
             lines.append("")
             lines.append("Распределение качества:")
-
             counts = {}
             for q in qual:
                 k = int(round(q))
@@ -910,14 +938,11 @@ class SleepApp:
 
     def _apply_font_size(self, size):
         size = int(size)
-
-        # Общие CTkFont — обновляются, все виджеты подхватывают
         self.font_normal.configure(size=size)
         self.font_bold.configure(size=size)
         self.font_title.configure(size=size + 2)
         self.font_mono.configure(size=size)
 
-        # Treeview и tk.Label требуют ручного обновления
         self._setup_tree_style()
         try:
             self.status_label.configure(font=self.font_normal)
@@ -925,10 +950,8 @@ class SleepApp:
         except Exception:
             pass
 
-        # Пересчёт wraplength для tk.Label
         self._update_wraplengths()
 
-        # Авторазмер окна
         self.root.update_idletasks()
         req_w = self.root.winfo_reqwidth()
         req_h = self.root.winfo_reqheight()
@@ -959,6 +982,7 @@ class SleepApp:
         state = "disabled" if busy else "normal"
         self.load_btn.configure(state=state)
         self.retrain_btn.configure(state=state)
+        self.create_btn.configure(state=state)
         self.add_btn.configure(state=state)
         if hasattr(self, "edit_btn"):   self.edit_btn.configure(state=state)
         if hasattr(self, "delete_btn"): self.delete_btn.configure(state=state)
@@ -967,12 +991,48 @@ class SleepApp:
         else:
             self.predict_btn.configure(state="normal")
 
-    # ---------- Файл / обучение ----------
+    # ---------- Создание пустой таблицы ----------
+    def _create_empty_csv(self):
+        if self.training:
+            return
+        path = filedialog.asksaveasfilename(
+            title="Создать пустую таблицу сна",
+            defaultextension=".csv",
+            initialdir=os.path.dirname(os.path.abspath(__file__)) or ".",
+            initialfile="sleep_log.csv",
+            filetypes=[("CSV files", "*.csv"), ("All files", "*.*")],
+        )
+        if not path:
+            return
+
+        try:
+            empty_df = pd.DataFrame(columns=EMPTY_TABLE_COLUMNS)
+            empty_df.to_csv(path, index=False)
+        except Exception as e:
+            messagebox.showerror("Ошибка создания файла", str(e))
+            return
+
+        self.csv_path = path
+        self.file_var.set(path)
+        self.df = empty_df
+        self.sort_col = None
+        self.sort_asc = True
+        self._reset_filters()
+
+        self._refresh_all()
+        self.status_var.set(
+            f"Создана пустая таблица: {path}\n"
+            f"Столбцы: {', '.join(EMPTY_TABLE_COLUMNS)}\n"
+            f"Добавьте записи — обучение начнётся с {MIN_RECORDS} строк."
+        )
+
+    # ---------- Загрузка файла / обучение ----------
     def _choose_file(self):
         if self.training:
             return
         path = filedialog.askopenfilename(
             title="Выберите CSV с данными",
+            initialdir=os.path.dirname(os.path.abspath(__file__)) or ".",
             filetypes=[("CSV files", "*.csv"), ("All files", "*.*")],
         )
         if not path:
@@ -983,8 +1043,22 @@ class SleepApp:
         if self.training:
             return
         path = path or self.csv_path
+
+        if not os.path.exists(path):
+            if self.model is None:
+                self.status_var.set(
+                    f"Файл «{path}» не найден.\n"
+                    f"Создайте пустую таблицу или загрузите существующий CSV."
+                )
+            else:
+                self.status_var.set(
+                    f"Файл «{path}» не найден. Оставлена прежняя модель."
+                )
+            return
+
         self._set_busy(True)
         self.status_var.set(f"Обучение на {path}...")
+
         try:
             df_preview = pd.read_csv(path).dropna(
                 subset=REQUIRED_COLUMNS).reset_index(drop=True)
@@ -992,6 +1066,7 @@ class SleepApp:
             self._refresh_all()
         except Exception:
             pass
+
         threading.Thread(target=self._train, args=(path,), daemon=True).start()
 
     def _train(self, path):
@@ -1007,10 +1082,12 @@ class SleepApp:
             before = len(df)
             df = df.dropna(subset=REQUIRED_COLUMNS).reset_index(drop=True)
             dropped = before - len(df)
-            if len(df) < 30:
+            n = len(df)
+            if n < MIN_RECORDS:
                 raise ValueError(
-                    f"Слишком мало строк после очистки: {len(df)}. "
-                    f"Нужно хотя бы 30.")
+                    f"Слишком мало строк: {n}. "
+                    f"Нужно хотя бы {MIN_RECORDS}. "
+                    f"Добавьте ещё записи и нажмите «Обучить заново».")
 
             df["_went_h"] = df[TARGET_COLUMN].apply(parse_time_to_hours)
             df["_woke_h"] = df[TIME_FEATURES[0]].apply(parse_time_to_hours)
@@ -1026,16 +1103,13 @@ class SleepApp:
             went_angle = to_angle(df["_went_h"].values)
             Y = np.stack([np.sin(went_angle), np.cos(went_angle)], axis=1)
 
+            # Гарантируем хотя бы 1 тестовую запись
+            test_size = max(1, int(round(0.2 * n)))
             X_tr, X_te, Y_tr, Y_te = train_test_split(
-                X, Y, test_size=0.2, random_state=42)
+                X, Y, test_size=test_size, random_state=42)
 
-            base = HistGradientBoostingRegressor(
-                max_iter=500, learning_rate=0.05,
-                max_leaf_nodes=31, min_samples_leaf=20,
-                l2_regularization=1.0,
-                early_stopping=True, validation_fraction=0.15,
-                n_iter_no_change=20, random_state=42,
-            )
+            # Параметры модели зависят от объёма данных
+            base = build_estimator(n)
             model = MultiOutputRegressor(base)
             model.fit(X_tr, Y_tr)
 
@@ -1059,8 +1133,11 @@ class SleepApp:
         self.test_mae = mae
         self._set_busy(False)
 
+        quality_note = ""
+        if len(df) < 20:
+            quality_note = "  (мало данных, MAE завышен)"
         msg = (f"Готово: {path}\n"
-               f"Строк: {len(df)}, Test circular MAE: {mae:.2f} ч")
+               f"Строк: {len(df)}, Test circular MAE: {mae:.2f} ч{quality_note}")
         if dropped:
             msg += f" (пропущено {dropped} строк с NaN)"
         self.status_var.set(msg)
@@ -1078,9 +1155,13 @@ class SleepApp:
         self._set_busy(False)
         self.status_var.set(
             "Ошибка загрузки — оставлена прежняя модель."
-            if had_model else "Ошибка обучения.")
+            if had_model else
+            f"Модель не обучена: {err}"
+        )
         self._refresh_all()
-        messagebox.showerror("Ошибка обучения", err)
+        # «Слишком мало строк» — ожидаемо, без всплывающего окна
+        if "Слишком мало строк" not in err:
+            messagebox.showerror("Ошибка обучения", err)
 
     # ---------- Сохранение df ----------
     def _save_current_df(self):
@@ -1090,6 +1171,20 @@ class SleepApp:
         except Exception as e:
             messagebox.showerror("Ошибка сохранения", str(e))
             return False
+
+    # ---------- Переобучение с порогом MIN_RECORDS ----------
+    def _maybe_retrain(self, base_msg):
+        if not self.retrain_after_add_var.get():
+            self.status_var.set(base_msg)
+            return
+        if len(self.df) >= MIN_RECORDS:
+            self.status_var.set(base_msg)
+            self._train_async()
+        else:
+            self.status_var.set(
+                base_msg + f" (обучение с {MIN_RECORDS} записей, "
+                           f"сейчас {len(self.df)})"
+            )
 
     # ---------- Редактирование ----------
     def _edit_selected(self):
@@ -1167,11 +1262,8 @@ class SleepApp:
                 return
 
             dlg.destroy()
-            self.status_var.set(f"Запись #{idx+1} обновлена.")
             self._refresh_all()
-
-            if self.retrain_after_add_var.get():
-                self._train_async()
+            self._maybe_retrain(f"Запись #{idx+1} обновлена.")
 
         btns = ctk.CTkFrame(frm, fg_color="transparent")
         btns.grid(row=3, column=0, columnspan=2, sticky="ew",
@@ -1206,11 +1298,9 @@ class SleepApp:
         if not self._save_current_df():
             return
 
-        self.status_var.set(f"Удалено записей: {n}. Осталось: {len(self.df)}.")
         self._refresh_all()
-
-        if self.retrain_after_add_var.get():
-            self._train_async()
+        self._maybe_retrain(
+            f"Удалено записей: {n}. Осталось: {len(self.df)}.")
 
     # ---------- Добавление ----------
     def _add_record(self):
@@ -1229,10 +1319,10 @@ class SleepApp:
 
         path = self.csv_path
         try:
-            df = pd.read_csv(path)
-        except FileNotFoundError:
-            messagebox.showerror("Ошибка", f"Файл {path} не найден")
-            return
+            if os.path.exists(path):
+                df = pd.read_csv(path)
+            else:
+                df = pd.DataFrame(columns=EMPTY_TABLE_COLUMNS)
         except Exception as e:
             messagebox.showerror("Ошибка чтения", str(e))
             return
@@ -1259,15 +1349,12 @@ class SleepApp:
             return
 
         self.df = df_new.dropna(subset=REQUIRED_COLUMNS).reset_index(drop=True)
-        self.status_var.set(
+        self._refresh_all()
+        self._maybe_retrain(
             f"Запись добавлена: отход {hours_to_hhmm(went_h)}, "
             f"подъём {hours_to_hhmm(woke_h)}, качество {quality:g}. "
             f"Всего записей: {len(self.df)}."
         )
-        self._refresh_all()
-
-        if self.retrain_after_add_var.get():
-            self._train_async()
 
     # ---------- Прогноз ----------
     def _predict(self):
