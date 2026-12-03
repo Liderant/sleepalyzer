@@ -1,6 +1,6 @@
 from logic import *
 from model import *
-from ui import *
+from app.ui import *
 
 # ---------- Запуск приложения ----------
 if __name__ == "__main__":
