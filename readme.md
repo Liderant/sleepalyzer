@@ -154,7 +154,8 @@ $$
 Обратное преобразование:
 
 $$
-\theta = \operatorname{atan2}(\sin\theta, \cos\theta), \quad h = \frac{\theta \cdot 24}{2\pi} \bmod 24
+\theta = \mathrm{atan2}(\sin\theta, \cos\theta), \qquad
+h = \frac{\theta \cdot 24}{2\pi} \bmod 24
 $$
 
 ### Что подаётся на вход и что предсказывается
@@ -179,7 +180,7 @@ $$
 Обычная MAE некорректна для времени: разница между 23:50 и 00:10 — это **20 минут (0.33 ч)**, а не 23 часа 40 минут. Формула:
 
 $$
-\text{circ\_MAE} = \frac{1}{n}\sum_{i=1}^{n} \min\bigl(|p_i - t_i|,\ 24 - |p_i - t_i|\bigr)
+\text{circ MAE} = \frac{1}{n}\sum_{i=1}^{n} \min\bigl(|p_i - t_i|,\; 24 - |p_i - t_i|\bigr)
 $$
 
 Метрика показывает, на сколько часов в среднем ошибается модель. Ошибка `0.5` означает среднее отличие прогноза от факта в полчаса.
