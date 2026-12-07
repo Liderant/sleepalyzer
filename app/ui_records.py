@@ -1,6 +1,5 @@
 """
-RecordsMixin: операции над записями —
-добавление, редактирование, удаление, создание и загрузка CSV.
+RecordsMixin: операции над записями.
 """
 import os
 import pandas as pd
@@ -15,7 +14,6 @@ from logic import *
 class RecordsMixin:
     """CRUD-операции с таблицей сна."""
 
-    # ---------- Сохранение ----------
     def _save_current_df(self):
         try:
             self.df.to_csv(self.csv_path, index=False)
@@ -24,7 +22,6 @@ class RecordsMixin:
             messagebox.showerror("Ошибка сохранения", str(e))
             return False
 
-    # ---------- Создание пустого CSV ----------
     def _create_empty_csv(self):
         if self.training:
             return
@@ -57,7 +54,6 @@ class RecordsMixin:
             f"Добавьте записи — обучение начнётся с {MIN_RECORDS} строк."
         )
 
-    # ---------- Загрузка файла ----------
     def _choose_file(self):
         if self.training:
             return
@@ -70,7 +66,6 @@ class RecordsMixin:
             return
         self._train_async(path)
 
-    # ---------- Добавление ----------
     def _add_record(self):
         try:
             went_h = hhmm_to_hours(self.new_went_var.get())
@@ -124,7 +119,6 @@ class RecordsMixin:
             f"Всего записей: {len(self.df)}."
         )
 
-    # ---------- Редактирование ----------
     def _edit_selected(self):
         sel = self.tree.selection()
         if not sel:
@@ -147,32 +141,32 @@ class RecordsMixin:
         dlg.geometry("360x280")
         dlg.transient(self.root)
         dlg.grab_set()
-        dlg.configure(fg_color=COLOR_BG)
+        dlg.configure(fg_color=get_color("bg"))
 
         went_var = tk.StringVar(value=str(row[TARGET_COLUMN]))
         woke_var = tk.StringVar(value=str(row[TIME_FEATURES[0]]))
         qual_var = tk.StringVar(value=f"{float(row[NUMERIC_FEATURES[0]]):g}")
 
-        frm = ctk.CTkFrame(dlg, fg_color=COLOR_FRAME)
+        frm = ctk.CTkFrame(dlg, fg_color=get_color("frame"))
         frm.pack(fill="both", expand=True, padx=12, pady=12)
         frm.columnconfigure(1, weight=1)
 
         ctk.CTkLabel(frm, text="Отход (ЧЧ:ММ):", font=self.font_normal,
-                     anchor="w", text_color=COLOR_TEXT).grid(
+                     anchor="w", text_color=get_color("text")).grid(
             row=0, column=0, sticky="w", padx=10, pady=(10, 4))
         ctk.CTkEntry(frm, textvariable=went_var, width=120,
                      font=self.font_normal).grid(
             row=0, column=1, sticky="ew", padx=(0, 10), pady=(10, 4))
 
         ctk.CTkLabel(frm, text="Подъём (ЧЧ:ММ):", font=self.font_normal,
-                     anchor="w", text_color=COLOR_TEXT).grid(
+                     anchor="w", text_color=get_color("text")).grid(
             row=1, column=0, sticky="w", padx=10, pady=4)
         ctk.CTkEntry(frm, textvariable=woke_var, width=120,
                      font=self.font_normal).grid(
             row=1, column=1, sticky="ew", padx=(0, 10), pady=4)
 
         ctk.CTkLabel(frm, text="Качество (0–10):", font=self.font_normal,
-                     anchor="w", text_color=COLOR_TEXT).grid(
+                     anchor="w", text_color=get_color("text")).grid(
             row=2, column=0, sticky="w", padx=10, pady=4)
         ctk.CTkEntry(frm, textvariable=qual_var, width=120,
                      font=self.font_normal).grid(
@@ -208,15 +202,16 @@ class RecordsMixin:
                   padx=10, pady=(14, 10))
         ctk.CTkButton(
             btns, text="Сохранить", font=self.font_normal,
-            fg_color=COLOR_SUCCESS, hover_color="#3cb854",
+            fg_color=get_color("success"),
+            hover_color=get_color("success_hov"),
             command=save).pack(side="left", expand=True, fill="x")
         ctk.CTkButton(
             btns, text="Отмена", font=self.font_normal,
-            fg_color=COLOR_FRAME_ALT, hover_color="#3a3a3a",
+            fg_color=get_color("frame_alt"),
+            hover_color=get_color("frame_hov"),
             command=dlg.destroy).pack(side="left", expand=True,
                                       fill="x", padx=(6, 0))
 
-    # ---------- Удаление ----------
     def _delete_selected(self):
         sel = self.tree.selection()
         if not sel:

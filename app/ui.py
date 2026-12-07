@@ -1,6 +1,5 @@
 """
 Сборка всех миксинов в единый класс приложения.
-Сам класс только инициализирует поля и вызывает построение UI.
 """
 import customtkinter as ctk
 
@@ -19,16 +18,19 @@ class SleepApp(LayoutMixin, ChartsMixin, JournalMixin, RecordsMixin, MLMixin):
     """Приложение «Сонализатор»: предсказание времени отхода ко сну."""
 
     def __init__(self, root):
-        ctk.set_appearance_mode("dark")
-        ctk.set_default_color_theme("dark-blue")
-
         self.root = root
         self.root.title("Прогноз времени отхода ко сну")
         self.root.geometry("960x960")
-        self.root.configure(fg_color=COLOR_BG)
 
         cfg = load_config()
         self.font_size = int(cfg.get("font_size", FONT_DEFAULT))
+        self.theme = cfg.get("theme", "dark")
+
+        ctk.set_appearance_mode(self.theme)
+        ctk.set_default_color_theme("dark-blue")
+        set_theme(self.theme)
+        self.root.configure(fg_color=get_color("bg"))
+
         self._last_width = 0
 
         # Состояние

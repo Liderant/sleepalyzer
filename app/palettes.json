@@ -1,0 +1,56 @@
+{
+    "dark": {
+        "bg":          "#1a1a1a",
+        "frame":       "#242424",
+        "frame_alt":   "#2b2b2b",
+        "frame_hov":   "#3a3a3a",
+        "accent":      "#1f538d",
+        "accent_hov":  "#2563b0",
+        "text":        "#e0e0e0",
+        "text_dim":    "#8a8a8a",
+        "danger":      "#b03a3a",
+        "danger_hov":  "#c94a4a",
+        "success":     "#2ea043",
+        "success_hov": "#3cb854",
+        "status_fg":   "#5aa9ff",
+        "mpl": {
+            "figure.facecolor": "#1a1a1a",
+            "axes.facecolor":   "#242424",
+            "axes.edgecolor":   "#555555",
+            "axes.labelcolor":  "white",
+            "xtick.color":      "white",
+            "ytick.color":      "white",
+            "text.color":       "white",
+            "grid.color":       "#555555",
+            "legend.facecolor": "#242424",
+            "legend.edgecolor": "#555555"
+        }
+    },
+    "light": {
+        "bg":          "#f0f0f0",
+        "frame":       "#ffffff",
+        "frame_alt":   "#e6e6e6",
+        "frame_hov":   "#d0d0d0",
+        "accent":      "#1f538d",
+        "accent_hov":  "#2563b0",
+        "text":        "#1a1a1a",
+        "text_dim":    "#5a5a5a",
+        "danger":      "#b03a3a",
+        "danger_hov":  "#c94a4a",
+        "success":     "#1f8f3a",
+        "success_hov": "#239954",
+        "status_fg":   "#1f538d",
+        "mpl": {
+            "figure.facecolor": "#ffffff",
+            "axes.facecolor":   "#f8f8f8",
+            "axes.edgecolor":   "#888888",
+            "axes.labelcolor":  "#1a1a1a",
+            "xtick.color":      "#1a1a1a",
+            "ytick.color":      "#1a1a1a",
+            "text.color":       "#1a1a1a",
+            "grid.color":       "#cccccc",
+            "legend.facecolor": "#ffffff",
+            "legend.edgecolor": "#888888"
+        }
+    }
+} 

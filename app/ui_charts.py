@@ -1,6 +1,5 @@
 """
-ChartsMixin: отрисовка всех четырёх типов графиков
-на matplotlib-канве, встроенной в Tkinter.
+ChartsMixin: отрисовка всех четырёх типов графиков.
 """
 import numpy as np
 
@@ -12,7 +11,6 @@ class ChartsMixin:
     """Методы для вкладки «Графики»."""
 
     def _draw_chart(self):
-        """Рисует выбранный тип графика в self.fig / self.canvas."""
         if not HAS_MATPLOTLIB or self.fig is None:
             return
         self.fig.clear()
@@ -32,7 +30,7 @@ class ChartsMixin:
         try:
             if chart_type == "Время отхода":
                 went_h = df[TARGET_COLUMN].apply(parse_time_to_hours).values
-                y = shift_for_plot(went_h)   # непрерывность через полночь
+                y = shift_for_plot(went_h)
                 x = np.arange(len(y))
                 ax.plot(x, y, marker="o", linestyle="-",
                         color="#4a9eff", markersize=6)
@@ -115,7 +113,6 @@ class ChartsMixin:
             self.canvas.draw()
 
     def _apply_hour_ticks(self, ax, hours_plot):
-        """Подписи оси Y в формате часов (00..23)."""
         lo = max(int(np.floor(np.min(hours_plot))) - 1, 12)
         hi = int(np.ceil(np.max(hours_plot))) + 1
         ax.set_yticks(range(lo, hi + 1))

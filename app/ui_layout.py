@@ -1,6 +1,6 @@
 """
-LayoutMixin: всё, что касается построения интерфейса,
-шрифтов, сохранения состояния при закрытии и режима «занято».
+LayoutMixin: построение UI, шрифты, сохранение состояния,
+переключение темы и режим «занято».
 """
 import tkinter as tk
 from tkinter import ttk
@@ -13,19 +13,16 @@ from logic import *
 class LayoutMixin:
     """Строит все вкладки и управляет общими UI-элементами."""
 
-    # ---------- Мелкие хелперы ----------
     def _labeled_frame(self, parent, title):
-        """Рамка с заголовком-подписью."""
-        outer = ctk.CTkFrame(parent, fg_color=COLOR_FRAME)
+        outer = ctk.CTkFrame(parent, fg_color=get_color("frame"))
         ctk.CTkLabel(outer, text=title, font=self.font_bold,
-                     anchor="w", text_color=COLOR_TEXT).pack(
+                     anchor="w", text_color=get_color("text")).pack(
             fill="x", padx=12, pady=(8, 4))
         inner = ctk.CTkFrame(outer, fg_color="transparent")
         inner.pack(fill="both", expand=True, padx=12, pady=(0, 10))
         return outer, inner
 
     def _remember_csv_path(self, path):
-        """Запоминает текущий путь к CSV и сохраняет его в конфиг."""
         self.csv_path = path
         self.file_var.set(path)
         cfg = load_config()
@@ -34,11 +31,13 @@ class LayoutMixin:
 
     # ---------- Верхняя панель и вкладки ----------
     def _build_ui(self):
-        # Панель шрифта
-        top = ctk.CTkFrame(self.root, fg_color=COLOR_FRAME)
+        # Панель шрифта и темы
+        top = ctk.CTkFrame(self.root, fg_color=get_color("frame"))
         top.pack(fill="x", padx=10, pady=(10, 0))
+
         ctk.CTkLabel(top, text="Размер шрифта:", font=self.font_normal,
-                     text_color=COLOR_TEXT).pack(side="left", padx=(12, 4), pady=8)
+                     text_color=get_color("text")).pack(
+            side="left", padx=(12, 4), pady=8)
 
         self.font_size_var = tk.StringVar(value=str(self.font_size))
         self.font_size_cb = ctk.CTkComboBox(
@@ -49,21 +48,29 @@ class LayoutMixin:
             command=lambda _v=None: self._on_font_size_change())
         self.font_size_cb.pack(side="left", pady=8)
 
+        theme_label = "Тема: тёмная" if self.theme == "dark" else "Тема: светлая"
+        self.theme_btn = ctk.CTkButton(
+            top, text=theme_label, width=130, font=self.font_normal,
+            fg_color=get_color("accent"),
+            hover_color=get_color("accent_hov"),
+            command=self._toggle_theme)
+        self.theme_btn.pack(side="right", padx=12, pady=8)
+
         # Строка статуса
         status_frame = ctk.CTkFrame(self.root, fg_color="transparent")
         status_frame.pack(fill="x", padx=10, pady=(6, 0))
         self.status_var = tk.StringVar(value="Инициализация...")
         self.status_label = tk.Label(
             status_frame, textvariable=self.status_var,
-            bg=COLOR_BG, fg="#5aa9ff", justify="left", anchor="w",
-            font=self.font_normal)
+            bg=get_color("bg"), fg=get_color("status_fg"),
+            justify="left", anchor="w", font=self.font_normal)
         self.status_label.pack(fill="x")
 
         # Панель выбора файла данных
-        file_frame = ctk.CTkFrame(self.root, fg_color=COLOR_FRAME)
+        file_frame = ctk.CTkFrame(self.root, fg_color=get_color("frame"))
         file_frame.pack(fill="x", padx=10, pady=(6, 8))
         ctk.CTkLabel(file_frame, text="Данные", font=self.font_bold,
-                     anchor="w", text_color=COLOR_TEXT).pack(
+                     anchor="w", text_color=get_color("text")).pack(
             fill="x", padx=12, pady=(8, 4))
 
         top_row = ctk.CTkFrame(file_frame, fg_color="transparent")
@@ -78,21 +85,24 @@ class LayoutMixin:
         self.create_btn = ctk.CTkButton(
             top_row, text="Создать пустую таблицу…", width=180,
             font=self.font_normal,
-            fg_color=COLOR_ACCENT, hover_color=COLOR_ACCENT_HOV,
+            fg_color=get_color("accent"),
+            hover_color=get_color("accent_hov"),
             command=self._create_empty_csv)
         self.create_btn.pack(side="left", padx=(6, 0))
 
         self.load_btn = ctk.CTkButton(
             top_row, text="Загрузить CSV…", width=130,
             font=self.font_normal,
-            fg_color=COLOR_ACCENT, hover_color=COLOR_ACCENT_HOV,
+            fg_color=get_color("accent"),
+            hover_color=get_color("accent_hov"),
             command=self._choose_file)
         self.load_btn.pack(side="left", padx=(6, 0))
 
         self.retrain_btn = ctk.CTkButton(
             top_row, text="Обучить заново", width=130,
             font=self.font_normal,
-            fg_color=COLOR_ACCENT, hover_color=COLOR_ACCENT_HOV,
+            fg_color=get_color("accent"),
+            hover_color=get_color("accent_hov"),
             command=self._train_async)
         self.retrain_btn.pack(side="left", padx=(6, 0))
 
@@ -100,15 +110,15 @@ class LayoutMixin:
             file_frame,
             text=(f"Обязательные столбцы: {', '.join(REQUIRED_COLUMNS)}  "
                   f"(время в ЧЧ:ММ, качество 0–10, минимум {MIN_RECORDS} записей)"),
-            bg=COLOR_FRAME, fg=COLOR_TEXT_DIM,
+            bg=get_color("frame"), fg=get_color("text_dim"),
             justify="left", anchor="w", font=self.font_normal)
         self.file_hint_label.pack(fill="x", padx=12, pady=(0, 8))
 
         # Вкладки
         self.tabview = ctk.CTkTabview(
-            self.root, fg_color=COLOR_FRAME,
-            segmented_button_selected_color=COLOR_ACCENT,
-            segmented_button_selected_hover_color=COLOR_ACCENT_HOV,
+            self.root, fg_color=get_color("frame"),
+            segmented_button_selected_color=get_color("accent"),
+            segmented_button_selected_hover_color=get_color("accent_hov"),
             command=self._on_tab_change)
         self.tabview.pack(fill="both", expand=True, padx=10, pady=(0, 10))
 
@@ -123,7 +133,6 @@ class LayoutMixin:
         parent.columnconfigure(0, weight=1, uniform="col")
         parent.columnconfigure(1, weight=1, uniform="col")
 
-        # Добавление записи
         add_frame, add_inner = self._labeled_frame(parent, "Добавить запись о сне")
         add_frame.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
 
@@ -132,7 +141,7 @@ class LayoutMixin:
         col1.columnconfigure(1, weight=1)
 
         ctk.CTkLabel(col1, text="Отход (ЧЧ:ММ):", font=self.font_normal,
-                     anchor="w", text_color=COLOR_TEXT).grid(
+                     anchor="w", text_color=get_color("text")).grid(
             row=0, column=0, sticky="w", pady=3)
         self.new_went_var = tk.StringVar(value="23:00")
         ctk.CTkEntry(col1, textvariable=self.new_went_var, width=100,
@@ -140,7 +149,7 @@ class LayoutMixin:
             row=0, column=1, sticky="ew", padx=(6, 0))
 
         ctk.CTkLabel(col1, text="Подъём (ЧЧ:ММ):", font=self.font_normal,
-                     anchor="w", text_color=COLOR_TEXT).grid(
+                     anchor="w", text_color=get_color("text")).grid(
             row=1, column=0, sticky="w", pady=3)
         self.new_woke_var = tk.StringVar(value="07:00")
         ctk.CTkEntry(col1, textvariable=self.new_woke_var, width=100,
@@ -148,7 +157,7 @@ class LayoutMixin:
             row=1, column=1, sticky="ew", padx=(6, 0))
 
         ctk.CTkLabel(col1, text="Качество (0–10):", font=self.font_normal,
-                     anchor="w", text_color=COLOR_TEXT).grid(
+                     anchor="w", text_color=get_color("text")).grid(
             row=2, column=0, sticky="w", pady=3)
         self.new_quality_var = tk.StringVar(value="")
         ctk.CTkEntry(col1, textvariable=self.new_quality_var, width=100,
@@ -159,16 +168,16 @@ class LayoutMixin:
         ctk.CTkCheckBox(
             add_inner, text="Переобучить после добавления/правки",
             variable=self.retrain_after_add_var,
-            font=self.font_normal, text_color=COLOR_TEXT).pack(
+            font=self.font_normal, text_color=get_color("text")).pack(
             anchor="w", pady=(10, 0))
 
         self.add_btn = ctk.CTkButton(
             add_inner, text="Добавить запись", font=self.font_normal,
-            fg_color=COLOR_ACCENT, hover_color=COLOR_ACCENT_HOV,
+            fg_color=get_color("accent"),
+            hover_color=get_color("accent_hov"),
             command=self._add_record)
         self.add_btn.pack(fill="x", pady=(8, 0))
 
-        # Прогноз
         predict_frame, predict_inner = self._labeled_frame(parent, "Прогноз")
         predict_frame.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
 
@@ -178,7 +187,7 @@ class LayoutMixin:
 
         ctk.CTkLabel(col2, text="Проснуться (ЧЧ:ММ):",
                      font=self.font_normal, anchor="w",
-                     text_color=COLOR_TEXT).grid(
+                     text_color=get_color("text")).grid(
             row=0, column=0, sticky="w", pady=3)
         self.wake_var = tk.StringVar(value="07:00")
         ctk.CTkEntry(col2, textvariable=self.wake_var, width=100,
@@ -187,7 +196,7 @@ class LayoutMixin:
 
         ctk.CTkLabel(col2, text="Качество (0–10):",
                      font=self.font_normal, anchor="w",
-                     text_color=COLOR_TEXT).grid(
+                     text_color=get_color("text")).grid(
             row=1, column=0, sticky="w", pady=3)
         self.quality_var = tk.StringVar(value="")
         ctk.CTkEntry(col2, textvariable=self.quality_var, width=100,
@@ -196,11 +205,12 @@ class LayoutMixin:
 
         self.predict_btn = ctk.CTkButton(
             predict_inner, text="Рекомендовать", font=self.font_normal,
-            state="disabled", fg_color=COLOR_SUCCESS, hover_color="#3cb854",
+            state="disabled",
+            fg_color=get_color("success"),
+            hover_color=get_color("success_hov"),
             command=self._predict)
         self.predict_btn.pack(fill="x", pady=(8, 0))
 
-        # Результат
         result_frame, result_inner = self._labeled_frame(
             parent, "Результат (24-часовой формат)")
         result_frame.grid(row=1, column=0, columnspan=2, sticky="ew",
@@ -209,7 +219,7 @@ class LayoutMixin:
         self.result_label = ctk.CTkLabel(
             result_inner, textvariable=self.result_var,
             justify="left", anchor="w", font=self.font_normal,
-            text_color=COLOR_TEXT)
+            text_color=get_color("text"))
         self.result_label.pack(fill="x")
 
     # ---------- Вкладка «Журнал» ----------
@@ -218,43 +228,46 @@ class LayoutMixin:
         parent.columnconfigure(0, weight=1)
         parent.rowconfigure(1, weight=1)
 
-        # Фильтры
-        filter_frame = ctk.CTkFrame(parent, fg_color=COLOR_FRAME_ALT)
+        filter_frame = ctk.CTkFrame(parent, fg_color=get_color("frame_alt"))
         filter_frame.grid(row=0, column=0, sticky="ew", pady=(0, 6))
 
         ctk.CTkLabel(filter_frame, text="Качество:", font=self.font_normal,
-                     text_color=COLOR_TEXT).pack(side="left", padx=(10, 4), pady=8)
+                     text_color=get_color("text")).pack(
+            side="left", padx=(10, 4), pady=8)
         self.filter_qmin_var = tk.StringVar(value="")
         ctk.CTkEntry(filter_frame, textvariable=self.filter_qmin_var,
                      width=50, font=self.font_normal).pack(side="left")
         ctk.CTkLabel(filter_frame, text="—", font=self.font_normal,
-                     text_color=COLOR_TEXT).pack(side="left", padx=2)
+                     text_color=get_color("text")).pack(side="left", padx=2)
         self.filter_qmax_var = tk.StringVar(value="")
         ctk.CTkEntry(filter_frame, textvariable=self.filter_qmax_var,
                      width=50, font=self.font_normal).pack(side="left")
 
         ctk.CTkLabel(filter_frame, text="   Длит., ч:", font=self.font_normal,
-                     text_color=COLOR_TEXT).pack(side="left", padx=(10, 4))
+                     text_color=get_color("text")).pack(side="left", padx=(10, 4))
         self.filter_dmin_var = tk.StringVar(value="")
         ctk.CTkEntry(filter_frame, textvariable=self.filter_dmin_var,
                      width=50, font=self.font_normal).pack(side="left")
         ctk.CTkLabel(filter_frame, text="—", font=self.font_normal,
-                     text_color=COLOR_TEXT).pack(side="left", padx=2)
+                     text_color=get_color("text")).pack(side="left", padx=2)
         self.filter_dmax_var = tk.StringVar(value="")
         ctk.CTkEntry(filter_frame, textvariable=self.filter_dmax_var,
                      width=50, font=self.font_normal).pack(side="left")
 
         ctk.CTkButton(filter_frame, text="Применить", width=90,
                       font=self.font_normal,
-                      fg_color=COLOR_ACCENT, hover_color=COLOR_ACCENT_HOV,
-                      command=self._refresh_journal).pack(side="left", padx=(10, 0))
+                      fg_color=get_color("accent"),
+                      hover_color=get_color("accent_hov"),
+                      command=self._refresh_journal).pack(
+            side="left", padx=(10, 0))
         ctk.CTkButton(filter_frame, text="Сброс", width=80,
                       font=self.font_normal,
-                      fg_color=COLOR_FRAME, hover_color="#3a3a3a",
-                      command=self._reset_filters).pack(side="left", padx=(6, 10))
+                      fg_color=get_color("frame"),
+                      hover_color=get_color("frame_hov"),
+                      command=self._reset_filters).pack(
+            side="left", padx=(6, 10))
 
-        # Таблица
-        tree_container = ctk.CTkFrame(parent, fg_color=COLOR_FRAME_ALT)
+        tree_container = ctk.CTkFrame(parent, fg_color=get_color("frame_alt"))
         tree_container.grid(row=1, column=0, sticky="nsew")
         tree_container.columnconfigure(0, weight=1)
         tree_container.rowconfigure(0, weight=1)
@@ -280,27 +293,28 @@ class LayoutMixin:
         self.tree.grid(row=0, column=0, sticky="nsew", padx=(6, 0), pady=6)
         vsb.grid(row=0, column=1, sticky="ns", padx=(0, 6), pady=6)
 
-        # Кнопки управления
         btns_frame = ctk.CTkFrame(parent, fg_color="transparent")
         btns_frame.grid(row=2, column=0, sticky="ew", pady=(6, 0))
 
         self.edit_btn = ctk.CTkButton(
             btns_frame, text="Редактировать", width=140,
             font=self.font_normal,
-            fg_color=COLOR_ACCENT, hover_color=COLOR_ACCENT_HOV,
+            fg_color=get_color("accent"),
+            hover_color=get_color("accent_hov"),
             command=self._edit_selected)
         self.edit_btn.pack(side="left")
 
         self.delete_btn = ctk.CTkButton(
             btns_frame, text="Удалить", width=100,
             font=self.font_normal,
-            fg_color=COLOR_DANGER, hover_color=COLOR_DANGER_HOV,
+            fg_color=get_color("danger"),
+            hover_color=get_color("danger_hov"),
             command=self._delete_selected)
         self.delete_btn.pack(side="left", padx=(6, 0))
 
         ctk.CTkLabel(
             btns_frame, text="(двойной клик по строке — редактировать)",
-            font=self.font_normal, text_color=COLOR_TEXT_DIM).pack(
+            font=self.font_normal, text_color=get_color("text_dim")).pack(
             side="left", padx=(12, 0))
 
         self.tree.bind("<Double-1>", lambda e: self._edit_selected())
@@ -313,7 +327,8 @@ class LayoutMixin:
 
         self.stats_text = ctk.CTkTextbox(
             parent, wrap="word", font=self.font_mono,
-            fg_color=COLOR_FRAME_ALT, text_color=COLOR_TEXT, border_width=0)
+            fg_color=get_color("frame_alt"),
+            text_color=get_color("text"), border_width=0)
         self.stats_text.grid(row=0, column=0, sticky="nsew")
         self.stats_text.configure(state="disabled")
         self._set_stats_text("Нет данных — загрузите CSV или создайте пустую таблицу.")
@@ -338,7 +353,8 @@ class LayoutMixin:
         sel_frame = ctk.CTkFrame(parent, fg_color="transparent")
         sel_frame.grid(row=0, column=0, sticky="ew", pady=(0, 6))
         ctk.CTkLabel(sel_frame, text="Тип графика:",
-                     font=self.font_normal, text_color=COLOR_TEXT).pack(side="left")
+                     font=self.font_normal,
+                     text_color=get_color("text")).pack(side="left")
 
         self.chart_type_var = tk.StringVar(value="Время отхода")
         ctk.CTkComboBox(
@@ -346,24 +362,115 @@ class LayoutMixin:
             values=["Время отхода", "Длительность", "Качество",
                     "Факт vs прогноз"],
             width=200, font=self.font_normal,
-            command=lambda _v=None: self._draw_chart()).pack(side="left", padx=(6, 0))
+            command=lambda _v=None: self._draw_chart()).pack(
+            side="left", padx=(6, 0))
 
-        canvas_frame = ctk.CTkFrame(parent, fg_color=COLOR_FRAME_ALT)
+        canvas_frame = ctk.CTkFrame(parent, fg_color=get_color("frame_alt"))
         canvas_frame.grid(row=1, column=0, sticky="nsew")
         canvas_frame.columnconfigure(0, weight=1)
         canvas_frame.rowconfigure(0, weight=1)
 
-        self.fig = Figure(figsize=(7, 4.5), dpi=100, facecolor="#1a1a1a")
+        self.fig = Figure(figsize=(7, 4.5), dpi=100,
+                          facecolor=get_color("bg"))
         self.canvas = FigureCanvasTkAgg(self.fig, master=canvas_frame)
         self.canvas.get_tk_widget().configure(
-            bg="#1a1a1a", highlightthickness=0)
-        self.canvas.get_tk_widget().grid(row=0, column=0, sticky="nsew",
-                                          padx=6, pady=6)
+            bg=get_color("bg"), highlightthickness=0)
+        self.canvas.get_tk_widget().grid(
+            row=0, column=0, sticky="nsew", padx=6, pady=6)
         self._draw_chart()
+
+    # ---------- Тема ----------
+    def _toggle_theme(self):
+        if self.training:
+            return
+        new = "light" if self.theme == "dark" else "dark"
+        self.theme = new
+        cfg = load_config()
+        cfg["theme"] = new
+        save_config(cfg)
+
+        saved = self._capture_state()
+
+        set_theme(new)
+        ctk.set_appearance_mode(new)
+        self.root.configure(fg_color=get_color("bg"))
+
+        for w in self.root.winfo_children():
+            w.destroy()
+
+        self._build_ui()
+        self._restore_state_from(saved)
+        self._apply_font_size(self.font_size)
+        self._refresh_all()
+
+        self.status_var.set(
+            "Тема: светлая" if new == "light" else "Тема: тёмная")
+
+    def _capture_state(self):
+        def _get(var_attr, default=""):
+            v = getattr(self, var_attr, None)
+            try:
+                return v.get() if v is not None else default
+            except Exception:
+                return default
+
+        return {
+            "df":           self.df,
+            "model":        self.model,
+            "test_mae":     self.test_mae,
+            "sort_col":     self.sort_col,
+            "sort_asc":     self.sort_asc,
+            "tab":          _get("tabview", None) and self.tabview.get() or "Прогноз",
+            "result":       _get("result_var", "—"),
+            "wake":         _get("wake_var", "07:00"),
+            "quality":      _get("quality_var"),
+            "new_went":     _get("new_went_var", "23:00"),
+            "new_woke":     _get("new_woke_var", "07:00"),
+            "new_quality":  _get("new_quality_var"),
+            "filter_qmin":  _get("filter_qmin_var"),
+            "filter_qmax":  _get("filter_qmax_var"),
+            "filter_dmin":  _get("filter_dmin_var"),
+            "filter_dmax":  _get("filter_dmax_var"),
+            "retrain":      (self.retrain_after_add_var.get()
+                             if hasattr(self, "retrain_after_add_var") else True),
+            "chart_type":   _get("chart_type_var", "Время отхода"),
+        }
+
+    def _restore_state_from(self, s):
+        self.df = s.get("df")
+        self.model = s.get("model")
+        self.test_mae = s.get("test_mae")
+        self.sort_col = s.get("sort_col")
+        self.sort_asc = s.get("sort_asc", True)
+
+        self.result_var.set(s.get("result", "—"))
+        self.wake_var.set(s.get("wake", "07:00"))
+        self.quality_var.set(s.get("quality", ""))
+        self.new_went_var.set(s.get("new_went", "23:00"))
+        self.new_woke_var.set(s.get("new_woke", "07:00"))
+        self.new_quality_var.set(s.get("new_quality", ""))
+        self.filter_qmin_var.set(s.get("filter_qmin", ""))
+        self.filter_qmax_var.set(s.get("filter_qmax", ""))
+        self.filter_dmin_var.set(s.get("filter_dmin", ""))
+        self.filter_dmax_var.set(s.get("filter_dmax", ""))
+        self.retrain_after_add_var.set(s.get("retrain", True))
+
+        try:
+            self.tabview.set(s.get("tab", "Прогноз"))
+        except Exception:
+            pass
+        try:
+            self.chart_type_var.set(s.get("chart_type", "Время отхода"))
+        except Exception:
+            pass
+
+        if self.model is not None:
+            self.predict_btn.configure(state="normal")
+        else:
+            self.predict_btn.configure(state="disabled")
 
     # ---------- Состояние ----------
     def _restore_state(self, cfg):
-        """Восстанавливает путь к последнему CSV и последний прогноз."""
         last_csv = cfg.get("last_csv_path", "")
         if last_csv:
             self.csv_path = last_csv
@@ -383,15 +490,14 @@ class LayoutMixin:
             self.result_var.set(header + last_result)
 
     def _on_close(self):
-        """Сохраняем шрифт и путь к CSV перед выходом."""
         cfg = load_config()
         cfg["font_size"] = self.font_size
         cfg["last_csv_path"] = self.csv_path
+        cfg["theme"] = self.theme
         save_config(cfg)
         self.root.destroy()
 
     def _on_tab_change(self):
-        """При переходе на «Графики» — перерисовываем."""
         try:
             if self.tabview.get() == "Графики":
                 self._draw_chart()
@@ -414,14 +520,12 @@ class LayoutMixin:
         save_config(cfg)
 
     def _apply_font_size(self, size):
-        """Применяет размер шрифта ко всем CTkFont и подгоняет окно."""
         size = int(size)
         self.font_normal.configure(size=size)
         self.font_bold.configure(size=size)
         self.font_title.configure(size=size + 2)
         self.font_mono.configure(size=size)
 
-        # Стиль Treeview зависит от шрифта — вызываем миксин журнала
         self._setup_tree_style()
         try:
             self.status_label.configure(font=self.font_normal)
@@ -464,6 +568,7 @@ class LayoutMixin:
         self.add_btn.configure(state=state)
         if hasattr(self, "edit_btn"):   self.edit_btn.configure(state=state)
         if hasattr(self, "delete_btn"): self.delete_btn.configure(state=state)
+        if hasattr(self, "theme_btn"):  self.theme_btn.configure(state=state)
         if busy or self.model is None:
             self.predict_btn.configure(state="disabled")
         else:

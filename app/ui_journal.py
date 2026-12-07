@@ -1,6 +1,5 @@
 """
-JournalMixin: вкладки «Журнал» и «Статистика» —
-фильтрация, сортировка, обновление таблицы и подсчёт метрик.
+JournalMixin: вкладки «Журнал» и «Статистика».
 """
 import numpy as np
 import pandas as pd
@@ -14,7 +13,6 @@ class JournalMixin:
     """Таблица записей, фильтры и описательная статистика."""
 
     def _setup_tree_style(self):
-        """Стиль Treeview под текущий размер шрифта и тёмную тему."""
         style = ttk.Style()
         try:
             style.theme_use("clam")
@@ -26,22 +24,21 @@ class JournalMixin:
             family = "Segoe UI"
         size = self.font_size
         style.configure("Treeview",
-                        background=COLOR_FRAME_ALT,
-                        foreground=COLOR_TEXT,
-                        fieldbackground=COLOR_FRAME_ALT,
+                        background=get_color("frame_alt"),
+                        foreground=get_color("text"),
+                        fieldbackground=get_color("frame_alt"),
                         rowheight=max(24, size * 2 + 8),
                         borderwidth=0,
                         font=(family, size))
         style.configure("Treeview.Heading",
-                        background=COLOR_ACCENT,
+                        background=get_color("accent"),
                         foreground="white",
                         borderwidth=0,
                         font=(family, size, "bold"))
         style.map("Treeview",
-                  background=[("selected", COLOR_ACCENT)],
+                  background=[("selected", get_color("accent"))],
                   foreground=[("selected", "white")])
 
-    # ---------- Текстовое поле статистики ----------
     def _set_stats_text(self, text):
         if not hasattr(self, "stats_text"):
             return
@@ -50,7 +47,6 @@ class JournalMixin:
         self.stats_text.insert("1.0", text)
         self.stats_text.configure(state="disabled")
 
-    # ---------- Фильтры ----------
     def _apply_filters(self, df):
         if df is None or len(df) == 0:
             return df
@@ -85,7 +81,6 @@ class JournalMixin:
         except Exception:
             return None
 
-    # ---------- Сортировка ----------
     def _sort_by(self, col):
         if self.sort_col == col:
             self.sort_asc = not self.sort_asc
@@ -112,7 +107,6 @@ class JournalMixin:
             else:
                 self.tree.heading(col, text=title)
 
-    # ---------- Заполнение таблицы ----------
     def _refresh_journal(self):
         if not hasattr(self, "tree"):
             return
@@ -187,7 +181,6 @@ class JournalMixin:
 
         self._update_headings()
 
-    # ---------- Статистика ----------
     def _refresh_stats(self):
         if self.df is None or len(self.df) == 0:
             self._set_stats_text("Нет данных — добавьте первую запись.")
@@ -211,7 +204,6 @@ class JournalMixin:
         qual = df[NUMERIC_FEATURES[0]].dropna().astype(float).values
 
         def circ_mean(h):
-            """Циклическое среднее: 23:00 и 01:00 → 00:00, а не 12:00."""
             a = to_angle(h)
             return float(from_sincos(np.mean(np.sin(a)), np.mean(np.cos(a))))
 
